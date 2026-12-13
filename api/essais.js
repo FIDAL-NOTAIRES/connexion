@@ -88,10 +88,20 @@ const ESSAIS = [
       const a = await json(`https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent("65 Rue de Paris, Lille")}&limit=1`, {}, 10000);
       const pt = a.features?.[0]?.geometry?.coordinates;
       exiger(pt, "adresse introuvable (BAN)");
-      const geom = encodeURIComponent(JSON.stringify({ type: "Point", coordinates: pt }));
-      const c = await json(`https://apicarto.ign.fr/api/cadastre/parcelle?geom=${geom}`, {}, 15000);
-      const pr = c.features?.[0]?.properties;
-      exiger(pr?.section && pr?.numero, "aucune parcelle sous l'adresse (API Carto)");
+      /* 13/12/2026 (1er tour réel : « aucune parcelle sous l'adresse ») : le point de l'adresse tombe sur la voie ; comme PAINT,
+         on cherche dans un carré de 10 m, puis de 25 m, et on garde la parcelle dont le centre est le plus proche. */
+      const [lon, lat] = pt, carre = m => { const dy = m / 111320, dx = m / (111320 * Math.cos(lat * Math.PI / 180));
+        return { type: "Polygon", coordinates: [[[lon - dx, lat - dy], [lon + dx, lat - dy], [lon + dx, lat + dy], [lon - dx, lat + dy], [lon - dx, lat - dy]]] }; };
+      let feats = [];
+      for (const m of [10, 25]) {
+        const c = await json(`https://apicarto.ign.fr/api/cadastre/parcelle?geom=${encodeURIComponent(JSON.stringify(carre(m)))}`, {}, 15000);
+        feats = c.features || []; if (feats.length) break;
+      }
+      const centre = f => { const r = (f.geometry?.type === "MultiPolygon" ? f.geometry.coordinates[0][0] : f.geometry?.coordinates?.[0]) || [];
+        return r.length ? r.reduce((a, q) => [a[0] + q[0] / r.length, a[1] + q[1] / r.length], [0, 0]) : [Infinity, Infinity]; };
+      feats.sort((a, b) => { const ca = centre(a), cb = centre(b); return Math.hypot(ca[0] - lon, ca[1] - lat) - Math.hypot(cb[0] - lon, cb[1] - lat); });
+      const pr = feats[0]?.properties;
+      exiger(pr?.section && pr?.numero, "aucune parcelle à moins de 25 m de l'adresse (API Carto)");
       const qs = new URLSearchParams({ commune: pr.code_insee || (pr.code_dep + pr.code_com), prefixe: pr.com_abs || "000", section: pr.section, parcelle: pr.numero, echelle: "1000", taille: "A4", orientation: "portrait" });
       const r = await appel(`${URL_.paint}/api/extrait?${qs}`, {}, 28000);
       if (!r.ok) { const j = await r.json().catch(() => null); throw new Echec(`HTTP ${r.status}` + (j?.message ? " — " + String(j.message).slice(0, 160) : "")); }
