@@ -4,11 +4,11 @@
      - REDPAR  : recherche « LOGIS METROPOLE » dans l'annuaire, puis relevé de ses parcelles (fichier FPMU) ;
      - TRAVAUX : autorisations et bâti de Châtillon-sur-Chalaronne, ZH 44 ;
      - PAINT   : 65 rue de Paris à Lille → parcelle → extrait de plan cadastral en PDF ;
-     - HISTO   : filiation de Croix, AO 424 et AH 710 (compte d'essai CARNET) ;
-     - VITIS   : recherche « LASCOMBES » (compte d'essai CARNET).
-   HISTO et VITIS exigent une connexion CARNET : le robot se connecte avec le compte d'essai donné par les variables ESSAI_IDENTIFIANT et
-   ESSAI_MDP (compte sans double authentification, ouvert à HISTO et VITIS seulement). Sans ces variables, ces deux essais sont marqués
-   « non essayé », rien ne casse. CARNET n'ouvre qu'en jours ouvrés de 8 h à 19 h : la tâche du matin passe donc après 8 h.
+     - HISTO   : filiation de Croix, AO 424 et AH 710 (clé d'essai) ;
+     - VITIS   : recherche « LASCOMBES » (clé d'essai).
+   HISTO et VITIS exigent d'ordinaire une connexion CARNET : le robot présente à la place la CLÉ D'ESSAI (variable ESSAI_CLE, même
+   valeur sur les projets connexion, histo et vitis), qui n'ouvre que la lecture qu'il fait. Sans elle, ces deux essais sont marqués
+   « non essayé », rien ne casse. La clé ne dépend pas des heures d'ouverture de CARNET.
    Deux essais ratés avant de déclarer un échec (même règle que la santé) : un essai raté est rejoué une fois, trois secondes après (si le temps le permet : Vercel coupe à 60 s).
    Le dernier tour est gardé dans la base de MORNING (table essai_tour, créée d'office, 90 tours conservés) ; la page le lit.
    Un nouveau tour ne part pas moins de dix minutes après le précédent : l'adresse est publique, elle ne doit pas servir à marteler les outils.
@@ -48,20 +48,12 @@ async function json(url, opts, delai) {
   return j;
 }
 
-/* ---------- connexion du compte d'essai à CARNET (une fois par tour) ---------- */
-let connexionDuTour = null;
-async function connexionEssai() {
-  const identifiant = process.env.ESSAI_IDENTIFIANT, mdp = process.env.ESSAI_MDP;
-  if (!identifiant || !mdp) return { absent: true };
-  return (connexionDuTour ||= (async () => {
-    const r = await appel(URL_.carnet, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "p_connexion", identifiant, mdp }) }, 12000);
-    const j = await r.json().catch(() => null);
-    if (r.status === 423) throw new Echec("CARNET fermé à cette heure (plage d'accès) : essai à refaire entre 8 h et 19 h, jours ouvrés");
-    if (!r.ok || !j?.jeton) throw new Echec("connexion du compte d'essai refusée par CARNET (HTTP " + r.status + (j?.erreur ? " — " + String(j.erreur).slice(0, 120) : "") + ")");
-    if (j.code_demande) throw new Echec("le compte d'essai demande le code du téléphone : retirer la double authentification de ce compte");
-    if (j.provisoire) throw new Echec("le mot de passe du compte d'essai est encore provisoire : le changer dans PLATEFORME");
-    return j.jeton;
-  })());
+/* ---------- clé d'essai (13/12/2026, remplace le compte d'essai CARNET) ----------
+   HISTO et VITIS acceptent l'en-tête X-Essai-Cle à la place d'une connexion CARNET, pour la seule lecture que fait le robot.
+   La même valeur est posée dans la variable ESSAI_CLE des projets connexion, histo et vitis. Absente ici : « non essayé ». */
+function cleEssai() {
+  const k = String(process.env.ESSAI_CLE || "");
+  return k.length >= 32 ? k : null;
 }
 
 /* ---------- les essais ---------- */
@@ -110,7 +102,7 @@ const ESSAIS = [
   } },
   { outil: "HISTO", libelle: "Croix, AO 424 et AH 710", compte: true, async faire(jeton) {
       const refs = [["AO", "424"], ["AH", "710"]].map(([section, numero]) => ({ insee: "59163", prefixe: "000", section, numero }));
-      const j = await json(`${URL_.histo}/api/filiation`, { method: "POST", headers: { "Content-Type": "application/json", "X-Carnet-Jeton": jeton }, body: JSON.stringify({ appelant: "morning-essais", references: refs }) }, 28000);
+      const j = await json(`${URL_.histo}/api/filiation`, { method: "POST", headers: { "Content-Type": "application/json", "X-Essai-Cle": jeton }, body: JSON.stringify({ appelant: "morning-essais", references: refs }) }, 28000);
       const R = Array.isArray(j.resultats) ? j.resultats : [];
       exiger(R.length === 2, `${R.length} résultat(s) au lieu de 2`);
       const mauvais = R.filter(x => x.statut !== "traite");
@@ -119,7 +111,7 @@ const ESSAIS = [
       return "2 filiations traitées" + (maillons ? `, ${maillons} maillon${maillons > 1 ? "s" : ""}` : "");
   } },
   { outil: "VITIS", libelle: "Recherche « LASCOMBES »", compte: true, async faire(jeton) {
-      const j = await json(`${URL_.vitis}/api/entreprises?q=LASCOMBES`, { headers: { "X-Carnet-Jeton": jeton } });
+      const j = await json(`${URL_.vitis}/api/entreprises?q=LASCOMBES`, { headers: { "X-Essai-Cle": jeton } });
       const n = Array.isArray(j.entreprises) ? j.entreprises.length : 0;
       exiger(n > 0, "aucune société trouvée");
       return `${n} société${n > 1 ? "s" : ""} trouvée${n > 1 ? "s" : ""}`;
@@ -131,9 +123,8 @@ async function unEssai(e) {
   try {
     let jeton = null;
     if (e.compte) {
-      const c = await connexionEssai();
-      if (c?.absent) return { outil: e.outil, libelle: e.libelle, etat: "non-essaye", detail: "compte d'essai CARNET non configuré (ESSAI_IDENTIFIANT, ESSAI_MDP)", ms: 0 };
-      jeton = c;
+      jeton = cleEssai();
+      if (!jeton) return { outil: e.outil, libelle: e.libelle, etat: "non-essaye", detail: "clé d'essai non configurée (variable ESSAI_CLE)", ms: 0 };
     }
     const detail = await e.faire(jeton);
     return { outil: e.outil, libelle: e.libelle, etat: "ok", detail, ms: Date.now() - t0 };
@@ -144,15 +135,13 @@ async function unEssai(e) {
 
 /* Vercel coupe la fonction à 60 s : le second essai n'est tenté que s'il reste le temps de le mener (premier passage fini en moins de 28 s). */
 async function tour() {
-  connexionDuTour = null;
   const t0 = Date.now();
   const premiers = await Promise.all(ESSAIS.map(unEssai));
   const rates = premiers.map((r, i) => r.etat === "ko" ? i : -1).filter(i => i >= 0);
   if (rates.length && Date.now() - t0 > 28000) rates.forEach(i => { premiers[i].detail += " (pas de second essai : temps épuisé)"; });
   else if (rates.length) {
     await new Promise(r => setTimeout(r, 3000));
-    connexionDuTour = null;
-    const seconds = await Promise.all(rates.map(i => unEssai(ESSAIS[i])));
+      const seconds = await Promise.all(rates.map(i => unEssai(ESSAIS[i])));
     rates.forEach((i, k) => { premiers[i] = { ...seconds[k], second_essai: true }; });
   }
   return premiers;
