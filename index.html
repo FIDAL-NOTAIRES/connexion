@@ -57,6 +57,14 @@ main{max-width:760px;margin:0 auto}
 .service.attente i{background:var(--orange)}
 .service.lent i,.service.degrade i,.service.attention i{background:var(--orange);box-shadow:0 0 8px rgba(255,152,45,.6)}
 .service.protege i{background:var(--cyan)}
+.essais{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.essai{display:flex;gap:10px;align-items:flex-start;padding:8px 12px;border:1px solid var(--trait);border-radius:10px;font-size:13px}
+.essai i{flex:none;width:9px;height:9px;border-radius:50%;margin-top:5px;background:rgba(255,255,255,.2)}
+.essai.ok i{background:#3CC97A;box-shadow:0 0 8px rgba(60,201,122,.6)}
+.essai.ko i{background:var(--carmin);box-shadow:0 0 8px rgba(160,16,64,.7)}
+.essai.non-essaye i{background:var(--orange)}
+.essai b{font-weight:600}
+.essai small{display:block;color:var(--encre-faible);font-size:12px;margin-top:2px}
 .sante{margin-top:10px;font-size:12.5px;line-height:1.5}
 .sante .l{padding:4px 0;border-bottom:1px dotted var(--trait)}
 .sante .l.ko{color:#FF9BB3}
@@ -203,6 +211,12 @@ main{max-width:760px;margin:0 auto}
     <h3 class="sous">Sources de données <small id="sSources">les services publics dont dépend la suite</small></h3>
     <div class="services" id="lSources"></div>
     <div class="reserve">À venir ici, quand le lanceur les portera : les éléments à voir et le journal des incidents.</div>
+  </section>
+
+  <section class="bloc" id="bloc-essais">
+    <h2><span class="voyant" id="vEssais"></span>Essais du matin <small id="sEssais">les outils donnent-ils un vrai résultat ?</small></h2>
+    <div class="essais" id="lEssais"><div class="etat" style="font-size:13px;color:var(--encre-faible)">Lecture du dernier tour…</div></div>
+    <div class="action" style="padding-top:10px"><button class="btn secondaire" id="btnEssais" type="button">Relancer les essais</button></div>
   </section>
 
   <section class="suite">
@@ -582,6 +596,31 @@ async function verifierServices(){
   }
 }
 verifierServices();
+
+/* ---------- Essais du matin (13/12/2026) : la fonction /api/essais rejoue les exemples de Découvrir et contrôle qu'un vrai résultat sort ----------
+   Tour automatique les jours ouvrés après 8 h (tâche planifiée de Vercel) ; « Relancer les essais » en lance un à la main (pas plus d'un toutes les dix minutes). */
+const ETAT_ESSAI = { ok:"résultat obtenu", ko:"échec", "non-essaye":"non essayé" };
+function dessinerEssais(t, note){
+  if(!t || !Array.isArray(t.resultats)){ voyant("vEssais","attente"); E("lEssais").innerHTML = '<div class="etat" style="font-size:13px;color:var(--encre-faible)">Aucun tour enregistré pour l\'instant : « Relancer les essais » en lance un.</div>'; E("sEssais").textContent = "les outils donnent-ils un vrai résultat ?"; return; }
+  const R = t.resultats, ko = R.filter(x=>x.etat==="ko").length, ne = R.filter(x=>x.etat==="non-essaye").length;
+  E("lEssais").innerHTML = R.map(x=>`<div class="essai ${esc(x.etat)}"><i></i><div><b>${esc(x.outil)}</b> — ${esc(x.libelle)}<small>${esc(ETAT_ESSAI[x.etat]||x.etat)} : ${esc(x.detail||"")}${x.second_essai ? " · après un second essai" : ""}${x.ms ? " · "+(x.ms/1000).toFixed(1).replace(".",",")+" s" : ""}</small></div></div>`).join("");
+  voyant("vEssais", ko ? "ko" : ne ? "attente" : "ok");
+  const d = new Date(t.lance_le), quand = d.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"})+" à "+heure(d.getTime());
+  E("sEssais").textContent = (ko ? pluriel(ko,"échec","échecs") : ne ? pluriel(ne,"essai non fait","essais non faits") : "tout donne un résultat")+" — tour du "+quand+(t.origine ? " ("+t.origine+")" : "")+(note ? " · "+note : "");
+  if(ko) for(const x of R.filter(y=>y.etat==="ko")) noter("Essai : "+x.outil+" — "+x.libelle+" : "+x.detail);
+}
+async function lireEssais(lancer){
+  const b = E("btnEssais"); b.disabled = true; if(lancer){ b.textContent = "Essais en cours (jusqu'à une minute)…"; voyant("vEssais","attente"); }
+  try{
+    const r = await fetch("/api/essais"+(lancer ? "?lancer=1" : ""), {cache:"no-store"});
+    const j = await r.json().catch(()=>null);
+    if(!r.ok || !j) throw new Error((j && j.erreur) || "HTTP "+r.status);
+    dessinerEssais(j.tour, j.note ? "repris : moins de dix minutes depuis le dernier" : "");
+  }catch(e){ voyant("vEssais","ko"); E("sEssais").textContent = "essais indisponibles : "+e.message; }
+  finally{ b.disabled = false; b.textContent = "Relancer les essais"; }
+}
+E("btnEssais").addEventListener("click", ()=>lireEssais(true));
+lireEssais(false);
 
 /* au chargement : lecture seule du journal ; la veille se déclenche avec l'ouverture de la journée */
 verifierVeille();
