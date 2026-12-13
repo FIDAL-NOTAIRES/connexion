@@ -3,7 +3,7 @@
    ce que ferait un collaborateur avec les exemples de la tuile Découvrir de FIDAL Test, et contrôle qu'un vrai résultat sort :
      - REDPAR  : recherche « LOGIS METROPOLE » dans l'annuaire, puis relevé de ses parcelles (fichier FPMU) ;
      - TRAVAUX : autorisations et bâti de Châtillon-sur-Chalaronne, ZH 44 ;
-     - PAINT   : 65 rue de Paris à Lille → parcelle → extrait de plan cadastral en PDF ;
+     - PAINT   : 65 rue Pierre Mauroy à Lille → parcelle → extrait de plan cadastral en PDF ;
      - HISTO   : filiation de Croix, AO 424 et AH 710 (clé d'essai) ;
      - VITIS   : recherche « LASCOMBES » (clé d'essai).
    HISTO et VITIS exigent d'ordinaire une connexion CARNET : le robot présente à la place la CLÉ D'ESSAI (variable ESSAI_CLE, même
@@ -84,10 +84,13 @@ const ESSAIS = [
       const partiel = Array.isArray(p.sitadel_partiel) && p.sitadel_partiel.length ? ` (base Sitadel partielle : ${p.sitadel_partiel.join(", ")})` : "";
       return (nb != null ? `${nb} autorisation${nb > 1 ? "s" : ""} lue${nb > 1 ? "s" : ""}` : "parcelle traitée") + partiel;
   } },
-  { outil: "PAINT", libelle: "65 rue de Paris, Lille → extrait de plan", async faire() {
-      const a = await json(`https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent("65 Rue de Paris, Lille")}&limit=1`, {}, 10000);
-      const pt = a.features?.[0]?.geometry?.coordinates;
+  { outil: "PAINT", libelle: "65 rue Pierre Mauroy, Lille → extrait de plan", async faire() {
+      /* 13/12/2026 (15 h 10) : la « rue de Paris » de Lille a été renommée rue Pierre Mauroy ; la BAN rendait alors la rue de Lille
+         à PARIS (simple rue, sans numéro) et l'essai cherchait une parcelle parisienne. Adresse actuelle + contrôle du résultat. */
+      const a = await json(`https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent("65 Rue Pierre Mauroy, 59800 Lille")}&citycode=59350&limit=1`, {}, 10000);
+      const f0 = a.features?.[0], pt = f0?.geometry?.coordinates;
       exiger(pt, "adresse introuvable (BAN)");
+      exiger(f0.properties?.citycode === "59350" && f0.properties?.type === "housenumber", `la BAN rend « ${f0.properties?.label || "?"} » et non le numéro attendu à Lille`);
       /* 13/12/2026 (1er tour réel : « aucune parcelle sous l'adresse ») : le point de l'adresse tombe sur la voie ; comme PAINT,
          on cherche dans un carré de 10 m, puis de 25 m, et on garde la parcelle dont le centre est le plus proche. */
       const [lon, lat] = pt, carre = m => { const dy = m / 111320, dx = m / (111320 * Math.cos(lat * Math.PI / 180));
