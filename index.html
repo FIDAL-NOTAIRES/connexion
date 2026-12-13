@@ -346,33 +346,24 @@ function enchainer(){
 })();
 
 /* ---------- Arrêtés préfectoraux : la veille XYLO ----------
-   Le journal VEILLE.md du dépôt XYLO est public : on y lit la dernière moisson.
+   Le journal VEILLE.md est servi par XYLO lui-même (?journal=1, 13/12/2026 :
+   le dépôt passe en privé) : on y lit la dernière moisson.
    « Ouvrir la journée » déclenche la veille si elle n'a pas encore tourné
    aujourd'hui (le cron Vercel est approximatif et saute parfois un jour) ;
    la réponse du service n'est pas lisible depuis cette page (pas d'entête
    d'origine croisée), on confirme donc en relisant le journal. La date est
    ensuite notée dans la base de réglages (outil « connexion », clé « bases »). */
 const XYLO_VEILLE  = "https://xylo-phi.vercel.app/api/veille";
-const XYLO_JOURNAL = "https://raw.githubusercontent.com/FIDAL-NOTAIRES/xylo/main/VEILLE.md";
-const XYLO_JOURNAL_PAGE = "https://github.com/FIDAL-NOTAIRES/xylo/blob/main/VEILLE.md";
+const XYLO_JOURNAL = "https://xylo-phi.vercel.app/api/veille?journal=1";
+const XYLO_JOURNAL_PAGE = XYLO_JOURNAL;
 const XYLO_INDEX = "https://xylo-phi.vercel.app/index-arretes.html";
 let veilleEnCours = false;
 
-const XYLO_JOURNAL_API = "https://api.github.com/repos/FIDAL-NOTAIRES/xylo/contents/VEILLE.md";
-/* Le canal brut de GitHub est mis en cache jusqu'à cinq minutes : pour voir une
-   veille qui vient de s'écrire, on lit d'abord par l'interface GitHub (sans cache),
-   et l'on se replie sur le canal brut si elle refuse (quota horaire). */
+/* XYLO lit le journal à la source (interface GitHub, sans cache) à chaque appel. */
 async function lireJournal(){
-  let txt = null;
-  try{
-    const r = await fetch(XYLO_JOURNAL_API+"?t="+Date.now(), {cache:"no-store", headers:{Accept:"application/vnd.github.raw+json"}});
-    if(r.ok) txt = await r.text();
-  }catch(e){ /* repli ci-dessous */ }
-  if(txt===null){
-    const r = await fetch(XYLO_JOURNAL+"?t="+Date.now(), {cache:"no-store"});
-    if(!r.ok) throw new Error("journal HTTP "+r.status);
-    txt = await r.text();
-  }
+  const r = await fetch(XYLO_JOURNAL+"&t="+Date.now(), {cache:"no-store"});
+  if(!r.ok) throw new Error("journal HTTP "+r.status);
+  const txt = await r.text();
   const entrees = [];
   const re = /^## (\d{2})\/(\d{2})\/(\d{4}) — (.+?)\s*$/gm;
   let m;
