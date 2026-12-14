@@ -2,10 +2,10 @@
    La page de santé (api/sante.js) dit si chaque outil RÉPOND ; elle ne dit pas s'il DONNE UN RÉSULTAT. Ici, un robot fait chaque matin
    ce que ferait un collaborateur avec les exemples de la tuile Découvrir de FIDAL Test, et contrôle qu'un vrai résultat sort :
      - REDPAR  : recherche « LOGIS METROPOLE » dans l'annuaire, puis relevé de ses parcelles (fichier FPMU) ;
-     - TRAVAUX : autorisations et bâti de Châtillon-sur-Chalaronne, ZH 44 ;
+     - TRAVAUX : autorisations et bâti de Châtillon-sur-Chalaronne, C 658 (permis de 16 logements de 2025) ;
      - PAINT   : 65 rue Pierre Mauroy à Lille → parcelle → extrait de plan cadastral en PDF ;
      - HISTO   : filiation de Croix, AO 424 et AH 710 (clé d'essai) ;
-     - VITIS   : recherche « LASCOMBES » (clé d'essai).
+     - VITIS   : recherche « CHATEAU CHEVAL BLANC » (clé d'essai).
    HISTO et VITIS exigent d'ordinaire une connexion CARNET : le robot présente à la place la CLÉ D'ESSAI (variable ESSAI_CLE, même
    valeur sur les projets connexion, histo et vitis), qui n'ouvre que la lecture qu'il fait. Sans elle, ces deux essais sont marqués
    « non essayé », rien ne casse. La clé ne dépend pas des heures d'ouverture de CARNET.
@@ -71,11 +71,11 @@ const ESSAIS = [
       exiger(n > 0, "aucune parcelle rendue (fichier FPMU ?)");
       return `${n.toLocaleString("fr-FR")} parcelle${n > 1 ? "s" : ""}` + (j.millesime ? `, millésime ${j.millesime}` : "");
   } },
-  { outil: "TRAVAUX", libelle: "Châtillon-sur-Chalaronne, ZH 44", async faire() {
+  { outil: "TRAVAUX", libelle: "Châtillon-sur-Chalaronne, C 658", async faire() {
       const c = await json(`https://geo.api.gouv.fr/communes?nom=${encodeURIComponent("Châtillon-sur-Chalaronne")}&fields=code&limit=5`, {}, 10000);
       const insee = Array.isArray(c) && c[0]?.code;
       exiger(insee, "commune introuvable (API Géo)");
-      const code = `${insee}000ZH0044`;
+      const code = `${insee}0000C0658`;   // 14/12/2026 : ZH 44 n'existait pas (sections A, B, C seulement)
       const j = await json(`${URL_.travaux}/api/autorisations`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ parcelles: [code] }) }, 25000);
       const p = j.parcelles?.[code];
       exiger(p, "parcelle absente de la réponse");
@@ -123,8 +123,8 @@ const ESSAIS = [
       const maillons = R.reduce((n, x) => n + (Number(x.nombre_maillons) || (Array.isArray(x.arbre) ? x.arbre.length : 0)), 0);
       return "2 filiations traitées" + (maillons ? `, ${maillons} maillon${maillons > 1 ? "s" : ""}` : "");
   } },
-  { outil: "VITIS", libelle: "Recherche « LASCOMBES »", compte: true, async faire(jeton) {
-      const j = await json(`${URL_.vitis}/api/entreprises?q=LASCOMBES`, { headers: { "X-Essai-Cle": jeton } });
+  { outil: "VITIS", libelle: "Recherche « CHATEAU CHEVAL BLANC »", compte: true, async faire(jeton) {
+      const j = await json(`${URL_.vitis}/api/entreprises?q=${encodeURIComponent("CHATEAU CHEVAL BLANC")}`, { headers: { "X-Essai-Cle": jeton } });
       const n = Array.isArray(j.entreprises) ? j.entreprises.length : 0;
       exiger(n > 0, "aucune société trouvée");
       return `${n} société${n > 1 ? "s" : ""} trouvée${n > 1 ? "s" : ""}`;
