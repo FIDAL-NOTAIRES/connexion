@@ -50,19 +50,22 @@ function natures(x) {
   };
 }
 function bornes(mois) {
+  // 14/12/2026 : le relevé ne doit pas porter sur l'avenir (mois en cours rendu VIDE avec une fin au lendemain) :
+  // usage jusqu'à maintenant (à l'heure), coût jusqu'à aujourd'hui 0 h UTC (le relevé de coût travaille au jour)
   const [a, m] = mois.split("-").map(Number);
-  const debut = new Date(Date.UTC(a, m - 1, 1)), finMois = new Date(Date.UTC(a, m, 1));
-  const fin = new Date(Math.min(finMois.getTime(), Date.now() + 864e5));   // le relevé de coût travaille au jour : jusqu'à demain 0 h
-  fin.setUTCHours(0, 0, 0, 0);
-  return { debut: debut.toISOString(), fin: (fin > debut ? fin : finMois).toISOString() };
+  const debut = new Date(Date.UTC(a, m - 1, 1)), finMois = new Date(Date.UTC(a, m, 1)), maintenant = new Date();
+  const finUsage = new Date(Math.min(finMois.getTime(), maintenant.getTime())); finUsage.setUTCMinutes(0, 0, 0);
+  const finCout = new Date(Math.min(finMois.getTime(), maintenant.getTime())); finCout.setUTCHours(0, 0, 0, 0);
+  return { debut: debut.toISOString(), finUsage: (finUsage > debut ? finUsage : new Date(debut.getTime() + 3600e3)).toISOString(),
+    finCout: finCout > debut ? finCout.toISOString() : null };
 }
 
 async function releve(mois) {
-  const { debut, fin } = bornes(mois);
+  const { debut, finUsage, finCout } = bornes(mois), fin = finUsage;
   const [cles, usage, couts] = await Promise.all([
     lire("/api_keys", [["limit", "100"]]),
-    lire("/usage_report/messages", [["starting_at", debut], ["ending_at", fin], ["bucket_width", "1d"], ["limit", "31"], ["group_by[]", "api_key_id"], ["group_by[]", "model"]]),
-    lire("/cost_report", [["starting_at", debut], ["ending_at", fin], ["limit", "31"], ["group_by[]", "description"]]),
+    lire("/usage_report/messages", [["starting_at", debut], ["ending_at", finUsage], ["bucket_width", "1d"], ["limit", "31"], ["group_by[]", "api_key_id"], ["group_by[]", "model"]]),
+    finCout ? lire("/cost_report", [["starting_at", debut], ["ending_at", finCout], ["limit", "31"], ["group_by[]", "description"]]) : Promise.resolve([]),
   ]);
   const nom = new Map(cles.map((k) => [k.id, k.name || k.id]));
   // usage : clé × modèle × nature
