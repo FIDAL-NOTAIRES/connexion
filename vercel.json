@@ -2,7 +2,8 @@
   "regions": ["cdg1"],
   "functions": {
     "api/sante.js": { "maxDuration": 30 },
-    "api/essais.js": { "maxDuration": 60 }
+    "api/essais.js": { "maxDuration": 60 },
+    "api/couts.js": { "maxDuration": 30 }
   },
   "crons": [
     { "path": "/api/essais?lancer=1", "schedule": "15 7 * * 1-5" }
