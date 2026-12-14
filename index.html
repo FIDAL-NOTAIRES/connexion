@@ -219,6 +219,12 @@ main{max-width:760px;margin:0 auto}
     <div class="action" style="padding-top:10px"><button class="btn secondaire" id="btnEssais" type="button">Relancer les essais</button></div>
   </section>
 
+  <section class="bloc" id="bloc-couts">
+    <h2><span class="voyant" id="vCouts"></span>Appels payants <small id="sCouts">intelligence artificielle, par outil et par mois (relevé d'Anthropic)</small></h2>
+    <div class="action" style="padding-top:4px;gap:10px;display:flex;align-items:center;flex-wrap:wrap"><label style="font-size:13px">Mois : <select id="mCouts"></select></label><button class="btn secondaire" id="btnCouts" type="button">Actualiser</button></div>
+    <div class="essais" id="lCouts"><div class="etat" style="font-size:13px;color:var(--encre-faible)">Lecture du relevé…</div></div>
+  </section>
+
   <section class="suite">
     <h2>Une fois la journée ouverte</h2>
     <div class="raccourcis">
@@ -621,6 +627,35 @@ async function lireEssais(lancer){
 }
 E("btnEssais").addEventListener("click", ()=>lireEssais(true));
 lireEssais(false);
+
+/* ---------- Appels payants (14/12/2026, JFD « ok 1 ») : relevé officiel d'Anthropic lu par /api/couts (clé d'administration),
+   une clé d'accès par outil ; coût exact du mois réparti entre les outils au prorata de leur usage. Réservé à l'administrateur. ---------- */
+(function(){
+  const sel = E("mCouts"), d0 = new Date();
+  for(let i = 0; i < 12; i++){ const d = new Date(d0.getFullYear(), d0.getMonth() - i, 1), v = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+    const o = document.createElement("option"); o.value = v; o.textContent = d.toLocaleDateString("fr-FR", {month: "long", year: "numeric"}); sel.appendChild(o); }
+  const usd = v => v.toLocaleString("fr-FR", {style: "currency", currency: "USD"});
+  const mille = v => v >= 1e6 ? (v / 1e6).toFixed(1).replace(".", ",") + " M" : v >= 1e3 ? Math.round(v / 1e3) + " k" : String(v);
+  async function lireCouts(frais){
+    const b = E("btnCouts"); b.disabled = true; voyant("vCouts", "attente");
+    try{
+      let jeton = ""; try{ jeton = (JSON.parse(localStorage.getItem("morning.acces") || "null") || {}).jeton || ""; }catch(e){}
+      const r = await fetch("/api/couts?mois=" + sel.value + (frais ? "&frais=1" : ""), {cache: "no-store", headers: {"X-Carnet-Jeton": jeton}});
+      const j = await r.json().catch(() => null);
+      if(!r.ok || !j) throw new Error((j && j.erreur) || "HTTP " + r.status);
+      const max = Math.max(0.01, ...j.outils.map(x => x.cout));
+      E("lCouts").innerHTML = (j.outils.length ? j.outils.map(x => `<div class="essai ok" style="align-items:center"><div style="flex:1"><b>${esc(x.outil)}</b> — ${usd(x.cout)}<small style="display:block;color:var(--encre-faible)">${x.jours_actifs} jour${x.jours_actifs > 1 ? "s" : ""} d'usage · ${mille(x.entree)} lus · ${mille(x.sortie)} écrits · ${esc(x.modeles.join(", "))}</small><div style="height:6px;border-radius:3px;background:rgba(227,204,122,.85);width:${Math.max(2, x.cout / max * 100)}%;margin-top:6px"></div></div></div>`).join("")
+        : '<div class="etat" style="font-size:13px;color:var(--encre-faible)">Aucun appel payant ce mois-ci.</div>')
+        + (j.cles.some(k => /^(default|.*key.*)$/i.test(k.nom || "")) ? '<div class="etat" style="font-size:12px;color:var(--encre-faible)">Une clé porte encore un nom générique : nommez chaque clé du nom de son outil dans la console d\'Anthropic.</div>' : "");
+      voyant("vCouts", "ok");
+      E("sCouts").textContent = "total " + usd(j.total) + " du " + new Date(j.du).toLocaleDateString("fr-FR") + " à aujourd'hui · relevé d'Anthropic, coût exact, part de chaque outil au prorata de son usage";
+    }catch(e){ voyant("vCouts", "ko"); E("sCouts").textContent = "relevé indisponible : " + e.message; E("lCouts").innerHTML = ""; }
+    finally{ b.disabled = false; }
+  }
+  sel.addEventListener("change", () => lireCouts(false));
+  E("btnCouts").addEventListener("click", () => lireCouts(true));
+  lireCouts(false);
+})();
 
 /* au chargement : lecture seule du journal ; la veille se déclenche avec l'ouverture de la journée */
 verifierVeille();
