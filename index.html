@@ -227,6 +227,7 @@ main{max-width:760px;margin:0 auto}
   <section class="bloc" id="bloc-couts">
     <h2><span class="voyant" id="vCouts"></span>Appels payants <small id="sCouts">intelligence artificielle, par outil et par mois (relevé d'Anthropic)</small></h2>
     <div class="action" style="padding-top:4px;gap:10px;display:flex;align-items:center;flex-wrap:wrap"><label style="font-size:13px">Mois : <select id="mCouts"></select></label><button class="btn secondaire" id="btnCouts" type="button">Actualiser</button></div>
+    <div id="pCouts" style="margin:6px 0 10px;font-size:14px"></div>
     <div class="essais" id="lCouts"><div class="etat" style="font-size:13px;color:var(--encre-faible)">Lecture du relevé…</div></div>
   </section>
 
@@ -655,13 +656,28 @@ lireEssais(false);
         : '<div class="etat" style="font-size:13px;color:var(--encre-faible)">Aucun appel payant ce mois-ci.</div>')
         + (j.cles.some(k => /^(default|.*key.*)$/i.test(k.nom || "")) ? '<div class="etat" style="font-size:12px;color:var(--encre-faible)">Une clé porte encore un nom générique : nommez chaque clé du nom de son outil dans la console d\'Anthropic.</div>' : "");
       voyant("vCouts", "ok");
-      E("sCouts").textContent = "total " + usd(j.total) + " facturé du " + new Date(j.du).toLocaleDateString("fr-FR") + (j.facture_jusqu_au ? " au " + new Date(new Date(j.facture_jusqu_au).getTime() - 1).toLocaleDateString("fr-FR") : "")
+      E("sCouts").textContent = "total " + usd(j.total) + " facturé du " + new Date(j.du).toLocaleDateString("fr-FR") + (j.facture_jusqu_au ? " au " + new Date(new Date(j.facture_jusqu_au).getTime() - 1).toLocaleDateString("fr-FR", {timeZone: "UTC"}) : "")
         + (j.estime_jour ? " · + " + usd(j.estime_jour) + " aujourd'hui (estimé, facturé demain) · soit " + usd(j.total_avec_jour) : "")
         + (j.tarif_inconnu ? " · une partie d'aujourd'hui n'a pas pu être chiffrée (modèle jamais facturé ce mois-ci)" : "")
         + " · relevé d'Anthropic, part de chaque outil au prorata de son usage";
     }catch(e){ voyant("vCouts", "ko"); E("sCouts").textContent = "relevé indisponible : " + e.message; E("lCouts").innerHTML = ""; }
     finally{ b.disabled = false; }
   }
+  /* 18/12/2026 — PLAFOND PAR PALIERS (10 $ puis tous les 5 $) : état et validation par JFD seul (api/plafond.js) */
+  async function lirePlafond(valider){
+    const z = E("pCouts");
+    try{
+      let jeton = ""; try{ jeton = (JSON.parse(localStorage.getItem("morning.acces") || "null") || {}).jeton || ""; }catch(e){}
+      const r = await fetch("/api/plafond" + (valider ? "" : "?frais=1"), valider ? {method: "POST", cache: "no-store", headers: {"X-Carnet-Jeton": jeton, "Content-Type": "application/json"}, body: JSON.stringify({action: "valider"})} : {cache: "no-store", headers: {"X-Carnet-Jeton": jeton}});
+      const p = await r.json().catch(() => null);
+      if(!p || p.depense == null){ z.textContent = p && p.message ? "Plafond : " + p.message : ""; return; }
+      const coul = p.en_attente ? "#c0392b" : p.alerte ? "#d68910" : "var(--encre-faible)";
+      z.innerHTML = `<span style="color:${coul}"><b>Plafond du mois : ${usd(p.depense)} sur ${usd(p.plafond)}</b>${p.en_attente ? " — palier atteint : les outils sont arrêtés jusqu'à votre validation" : p.alerte ? " — palier bientôt atteint" : ""}${p.validations.length ? " · " + p.validations.length + " palier" + (p.validations.length > 1 ? "s" : "") + " validé" + (p.validations.length > 1 ? "s" : "") + " ce mois-ci" : ""}</span>${p.en_attente ? ' <button class="btn" id="btnPalier" type="button" style="margin-left:8px">Valider le palier (+5 $)</button>' : ""}`;
+      const bp = E("btnPalier"); if(bp) bp.addEventListener("click", () => { bp.disabled = true; lirePlafond(true); });
+    }catch(e){ z.textContent = "Plafond : lecture impossible (" + e.message + ")"; }
+  }
+  lirePlafond(false);
+  E("btnCouts").addEventListener("click", () => lirePlafond(false));
   sel.addEventListener("change", () => lireCouts(false));
   E("btnCouts").addEventListener("click", () => lireCouts(true));
   lireCouts(false);
