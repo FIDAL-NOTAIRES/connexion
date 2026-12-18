@@ -648,12 +648,17 @@ lireEssais(false);
       const r = await fetch("/api/couts?mois=" + sel.value + (frais ? "&frais=1" : ""), {cache: "no-store", headers: {"X-Carnet-Jeton": jeton}});
       const j = await r.json().catch(() => null);
       if(!r.ok || !j) throw new Error((j && j.erreur) || "HTTP " + r.status);
-      const max = Math.max(0.01, ...j.outils.map(x => x.cout));
-      E("lCouts").innerHTML = (j.outils.length ? j.outils.map(x => `<div class="essai ok" style="align-items:center"><div style="flex:1"><b>${esc(x.outil)}</b> — ${usd(x.cout)}<small style="display:block;color:var(--encre-faible)">${x.jours_actifs} jour${x.jours_actifs > 1 ? "s" : ""} d'usage · ${mille(x.entree)} lus · ${mille(x.sortie)} écrits · ${esc(x.modeles.join(", "))}</small><div style="height:6px;border-radius:3px;background:rgba(227,204,122,.85);width:${Math.max(2, x.cout / max * 100)}%;margin-top:6px"></div></div></div>`).join("")
+      // 18/12/2026 : coût facturé (barre pleine) + coût d'aujourd'hui ESTIMÉ, pas encore facturé par Anthropic (barre hachurée)
+      const ej = x => Number(x.estime_jour || 0);
+      const max = Math.max(0.01, ...j.outils.map(x => x.cout + ej(x)));
+      E("lCouts").innerHTML = (j.outils.length ? j.outils.map(x => `<div class="essai ok" style="align-items:center"><div style="flex:1"><b>${esc(x.outil)}</b> — ${usd(x.cout)}${x.actif_aujourdhui ? ` <span style="color:var(--encre-faible)">+ ${usd(ej(x))} aujourd'hui (estimé)</span>` : ""}<small style="display:block;color:var(--encre-faible)">${x.jours_actifs} jour${x.jours_actifs > 1 ? "s" : ""} d'usage · ${mille(x.entree)} lus · ${mille(x.sortie)} écrits · ${esc(x.modeles.join(", "))}</small><div style="display:flex;height:6px;margin-top:6px"><div style="height:6px;border-radius:3px 0 0 3px;background:rgba(227,204,122,.85);width:${Math.max(x.cout ? 2 : 0, x.cout / max * 100)}%"></div><div style="height:6px;border-radius:0 3px 3px 0;background:repeating-linear-gradient(45deg,rgba(227,204,122,.85) 0 3px,transparent 3px 6px);width:${ej(x) / max * 100}%"></div></div></div></div>`).join("")
         : '<div class="etat" style="font-size:13px;color:var(--encre-faible)">Aucun appel payant ce mois-ci.</div>')
         + (j.cles.some(k => /^(default|.*key.*)$/i.test(k.nom || "")) ? '<div class="etat" style="font-size:12px;color:var(--encre-faible)">Une clé porte encore un nom générique : nommez chaque clé du nom de son outil dans la console d\'Anthropic.</div>' : "");
       voyant("vCouts", "ok");
-      E("sCouts").textContent = "total " + usd(j.total) + " du " + new Date(j.du).toLocaleDateString("fr-FR") + " à aujourd'hui · relevé d'Anthropic, coût exact, part de chaque outil au prorata de son usage";
+      E("sCouts").textContent = "total " + usd(j.total) + " facturé du " + new Date(j.du).toLocaleDateString("fr-FR") + (j.facture_jusqu_au ? " au " + new Date(new Date(j.facture_jusqu_au).getTime() - 1).toLocaleDateString("fr-FR") : "")
+        + (j.estime_jour ? " · + " + usd(j.estime_jour) + " aujourd'hui (estimé, facturé demain) · soit " + usd(j.total_avec_jour) : "")
+        + (j.tarif_inconnu ? " · une partie d'aujourd'hui n'a pas pu être chiffrée (modèle jamais facturé ce mois-ci)" : "")
+        + " · relevé d'Anthropic, part de chaque outil au prorata de son usage";
     }catch(e){ voyant("vCouts", "ko"); E("sCouts").textContent = "relevé indisponible : " + e.message; E("lCouts").innerHTML = ""; }
     finally{ b.disabled = false; }
   }
